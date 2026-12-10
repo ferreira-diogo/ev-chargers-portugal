@@ -1,0 +1,48 @@
+name: Keep scheduled workflows active
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/keep-scheduled-workflows-active.yml"
+  schedule:
+    # Weekly check, away from the busiest part of the hour.
+    - cron: "23 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-workflows-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    if: github.repository == 'ferreira-diogo/ev-chargers-portugal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Renew repository activity after 30 days without commits
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          last_commit=$(git log -1 --format=%ct)
+          age_seconds=$(( $(date -u +%s) - last_commit ))
+          if (( age_seconds < 30 * 24 * 60 * 60 )); then
+            echo "Repository has recent commits; no keepalive needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # An empty commit renews activity without changing application files.
+          # The built-in token prevents this push from starting other workflows.
+          git commit --allow-empty -m "chore: keep scheduled workflows active [skip ci]"
+          git push origin "HEAD:refs/heads/${DEFAULT_BRANCH}"
